@@ -21,7 +21,10 @@ def sync_job(ctx):
     if ctx.fixture:
         raise ContractError("sync fetches calendars: fixtures render from a saved artifacts/agenda/ instead")
     state = sync.State(ctx.data)
-    refetch = not platform.doc_change(ctx)
+    # A doc's change rebuilds from the last fetch, if this /data has one. Without one (a first run,
+    # or a hub that ran this for another board's /data) the rebuild would be an empty agenda, and
+    # the wall would show "Nothing coming up" until the next sync: fetch instead.
+    refetch = not platform.doc_change(ctx) or not state.state.get("last")
     req = platform.request(ctx)
     srcs = platform.account_sources(ctx, req) if refetch else []
     res = sync.run(ctx.now, srcs, platform.docs(ctx), state, tagger=platform.tagger(ctx, req) if refetch else None,

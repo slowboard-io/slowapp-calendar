@@ -2,7 +2,9 @@
 mockup drew it. The weekday large in Alfa Slab One and the date under it, a rule, then one row per
 event: the day (on its first row only) in Alfa, the time and the title in DejaVu Sans Condensed
 Bold. Important events are inverted (no red on this glass), holidays sit on a light grey band, and
-a thin grey line separates the days. The rows stop above the board's app strip (y 900).
+a thin grey line separates the days. The rows stop above the board's app strip (y 900), and the
+heading starts right of the top-left corner (x 16-136, y 16-136), where the board draws a QR code to
+the app's page.
 
 One card: the calendar has nothing to tap, so the board's keys only move between apps and there
 are no key hints to draw. The body runs to the right margin. On other g16 sizes the same layout is
@@ -19,6 +21,7 @@ from . import rules
 from .draw import day_name, ellipsize, rows_for
 
 STRIP_Y = 900                       # the board's app strip on a 540x960 (sb_proto areas::STRIP)
+HEAD_X = 152                        # the heading and its rule start here: right of the QR corner (areas::QR) and a gap
 INK, SOFT, RULE, BAND, SEP = 0, 4, 0, 13, 12   # grey levels: text, the date, the head rule, holidays, day lines
 
 
@@ -35,6 +38,7 @@ class Layout:
         self.s = s = min(w / 540, h / 960)
         self.w, self.h = w, h
         self.left, self.right = round(36 * s), w - round(36 * s)
+        self.head = round(HEAD_X * s)
         self.band_left, self.band_right = round(24 * s), w - round(24 * s)
         self.top = round(152 * s)
         self.bottom = (STRIP_Y if (w, h) == (540, 960) else h) - round(8 * s)
@@ -58,9 +62,10 @@ def screen(surface, agenda, now):
     img = Image.new("RGB", (w, h), grey(15))
     d = ImageDraw.Draw(img)
     s = L.s
-    d.text((L.left, round(30 * s)), f"{now:%A}", font=f["day"], fill=grey(INK), anchor="lt")
-    d.text((L.left + round(2 * s), round(92 * s)), f"{now.day} {now:%b}", font=f["date"], fill=grey(SOFT), anchor="lt")
-    d.rectangle((L.left, round(136 * s), L.right - 1, round(136 * s) + max(2, round(3 * s)) - 1), fill=grey(RULE))
+    d.text((L.head, round(22 * s)), f"{now:%A}", font=f["day"], fill=grey(INK), anchor="lt")
+    d.text((L.head + round(2 * s), round(84 * s)), f"{now.day} {now:%b}", font=f["date"], fill=grey(SOFT), anchor="lt")
+    rule = max(2, round(3 * s))
+    d.rectangle((L.head, round(136 * s) - rule, L.right - 1, round(136 * s) - 1), fill=grey(RULE))
     if agenda is None or not (rows := rows_470(agenda, now)):
         msg, sub = ("Connect a calendar", "on the Calendar app's page") if agenda is None else ("Nothing coming up", "")
         mid = (L.top + L.bottom) // 2

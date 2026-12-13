@@ -105,6 +105,14 @@ class Sync(unittest.TestCase):
         self.assertEqual(len(self.replay.calls), n)
         self.assertNotIn("Coffee with Sam", {r["title"] for r in ctx.artifacts[("agenda", "agenda.json")]})
 
+    def test_doc_change_with_no_saved_fetch_fetches(self):
+        # A /data that has never synced (the hub ran the doc's change for another board's): the
+        # agenda is fetched, not rebuilt from nothing.
+        ctx = SyncCtx(self.data, reason="docs", docs={"shown": {}})
+        jobs.sync_job(ctx)
+        self.assertTrue(self.replay.calls)
+        self.assertIn("Coffee with Sam", {r["title"] for r in ctx.artifacts[("agenda", "agenda.json")]})
+
     def test_upcoming_doc_lists_every_series_with_its_tag(self):
         ctx = SyncCtx(self.data, docs=json.loads((replay.SOURCES / "docs.json").read_text()))
         jobs.sync_job(ctx)
