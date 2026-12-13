@@ -149,11 +149,36 @@ class Cache(unittest.TestCase):
         self.assertIsInstance(seen["body"]["input"], str)
         self.assertEqual(seen["body"]["model"], "gemini-decision-1")
 
-    def test_bin_days_are_important_by_rules_too(self):
+    def test_bin_days_are_regular_by_rules_too(self):
         from calapp import rules
         for t in ("Garbage + recycling", "Green bin pickup", "Compost"):
-            self.assertEqual(rules.rules_tag(dict(title=t, start=None, end=None), 4), ("important", "bin day"))
+            self.assertEqual(rules.rules_tag(dict(title=t, start=None, end=None), 4), ("regular", "bin day"))
         self.assertEqual(rules.fixed_tag("Recyclingworks AGM"), None)
+
+    def test_medical_is_important_and_therapy_regular_by_rules(self):
+        from calapp import rules
+        for t in ("Dentist", "Blood work at the lab", "Physiotherapy", "Dr. Chen follow-up"):
+            self.assertEqual(rules.rules_tag(dict(title=t, start="09:00", end="09:30"), 1), ("important", "medical"))
+        self.assertEqual(rules.rules_tag(dict(title="Therapy", start="16:00", end="17:00"), 6), ("regular", "therapy"))
+
+    def test_a_business_meeting_with_a_couple_of_guests_is_hidden_by_rules(self):
+        from calapp import rules
+        o = dict(title="Acme launch demo", start="10:00", end="10:45")
+        self.assertEqual(rules.rules_tag(dict(o, guests=0), 1)[0], "important")      # one-off, "launch": big
+        tag, why = rules.rules_tag(dict(o, guests=3), 1)
+        self.assertEqual(tag, "hidden")
+        self.assertIn("business", why)
+
+    def test_the_ai_is_shown_the_guest_count_and_its_change_asks_again(self):
+        o = dict(series="a|x", title="Intro: Acme", cal_key="k", date="2026-10-20", start="10:00", end="10:30",
+                 repeating=False, holiday=False, guests=2)
+        self.assertEqual(ai.series_summary([o], {})["a|x"]["guests"], 2)
+        self.assertNotEqual(ai.series_hash(o, ""), ai.series_hash(dict(o, guests=0), ""))
+        old = dict(o)
+        del old["guests"]                                                        # a fetch saved before 0.2.2
+        self.assertEqual(ai.series_hash(old, ""), ai.series_hash(dict(o, guests=0), ""))
+        self.assertIn("guests", ai.CRITERIA["hidden"])
+        self.assertNotIn("medical", ai.CRITERIA["hidden"])
 
     def test_endpoint_and_prune(self):
         self.assertEqual(ai.endpoint("jev"), "https://inference.do-ai.run/v1/systemone")

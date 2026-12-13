@@ -8,6 +8,7 @@ calendar keys (the `shown` doc) carry over from the legacy files:
   account   "google:<email>", "icloud:<apple id>", "ical:<hash>"
   cal_key   "<account>|<calendar id or url>"
   title, date (YYYY-MM-DD), start / end ("HH:MM", None all day), repeating, holiday, focus
+  guests    how many other people are invited (a count: never who)
 """
 import re
 from datetime import datetime, timedelta
@@ -26,7 +27,7 @@ def clean_title(title):
     return re.sub(r"\s+", " ", title or "").strip()[:200] or "(no title)"
 
 
-def occurrence(account, cal_key, series, title, start, end, repeating, holiday, focus):
+def occurrence(account, cal_key, series, title, start, end, repeating, holiday, focus, guests=0):
     """start and end are both dates (all day) or both aware datetimes in the display zone."""
     timed = isinstance(start, datetime)
     d0 = start.date() if timed else start
@@ -37,4 +38,4 @@ def occurrence(account, cal_key, series, title, start, end, repeating, holiday, 
     return dict(id=f"{series_id}|{start.isoformat()}", series=series_id, account=account, cal_key=cal_key,
                 title=clean_title(title), date=d0.isoformat(),
                 start=start.strftime("%H:%M") if timed else None, end=endt,
-                repeating=bool(repeating), holiday=bool(holiday), focus=bool(focus))
+                repeating=bool(repeating), holiday=bool(holiday), focus=bool(focus), guests=int(guests))

@@ -74,8 +74,9 @@ def occurrences(account, cal_key, items, holiday, tz):
             continue
         start, end = _when(e["start"], tz), _when(e["end"], tz)
         series = e.get("recurringEventId") or e.get("iCalUID") or e["id"]
+        guests = sum(1 for a in e.get("attendees", []) if not a.get("self") and not a.get("resource"))
         out.append(occurrence(account, cal_key, series, e.get("summary"), start, end,
-                              bool(e.get("recurringEventId")), holiday, e.get("eventType") == "focusTime"))
+                              bool(e.get("recurringEventId")), holiday, e.get("eventType") == "focusTime", guests))
     return out
 
 

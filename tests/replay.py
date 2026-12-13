@@ -37,7 +37,7 @@ GOOGLE_FILES = {
 AI_TAGS = {
     "Weekly team sync": ("hidden", "weekly work meeting"),
     "1:1 Alex / Priya": ("hidden", "recurring work 1:1"),
-    "Dentist": ("hidden", "private medical"),
+    "Dentist": ("important", "medical"),
     "Focus time": ("hidden", "focus block"),
     "Coffee with Sam": ("regular", "one-off social"),
     "Startup pitch night": ("important", "pitch event"),
@@ -49,7 +49,7 @@ AI_TAGS = {
     "Hike: East Sooke loop": ("regular", "weekend outing"),
     "Water plants": ("hidden", "household reminder"),
     "Book club": ("regular", "monthly evening social"),
-    "Physio": ("hidden", "private medical"),
+    "Physio": ("important", "medical"),
     "Jo & Kim's wedding": ("important", "wedding"),
     "School pickup swap with the Nguyens": ("regular", "one-off family plan"),
 }

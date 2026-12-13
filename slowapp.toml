@@ -13,7 +13,7 @@ timeout_s = 120
 network = "egress"               # the sync jobs' default; render never has the network (contract 6)
 data = { max_mb = 4 }            # sync's state: the last good fetch per account and the AI's tag cache
 blurb = "Your Google and iCloud calendars, with only what matters on the wall."
-about = "The next two weeks from your Google accounts, iCloud and any iCal address, sorted by your own AI key into hidden, regular and important: weekly work meetings and private appointments stay off the wall, occasions and trips are in red. Set any event yourself and the AI leaves it alone."
+about = "The next two weeks from your Google accounts, iCloud and any iCal address, sorted by your own AI key into hidden, regular and important: work meetings stay off the wall, bin days and therapy get a line, occasions, trips and medical appointments are highlighted. Set any event yourself and the AI leaves it alone."
 ink = "red"
 repo = "https://github.com/slowboard-io/slowapp-calendar"
 

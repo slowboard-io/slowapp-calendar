@@ -7,12 +7,13 @@ Two providers speak it: TypeSafe's Jev on DigitalOcean's System One API (the def
 Gemini decisions API. They differ only in the URL, the key's header and the field the shared month
 goes in (Jev: `state`, a JSON object; Gemini: `input`, the same as JSON text).
 
-Only titles, times, calendar names and repeat counts are sent: no descriptions, places or
-attendees. Titles from other people's invitations are untrusted; they go in as data, a question's
+Only titles, times, calendar names, repeat counts and how many other people are invited (a
+number) are sent: no descriptions, places, names or addresses. Titles from other people's invitations are untrusted; they go in as data, a question's
 answer can only be one of the three tags, and the reply is still checked: known ids and real tags.
 
 The cache. A series is sent once: its tag is kept under a hash of what the AI was shown about it
-(series_hash: the series id, title, calendar name, start time and whether it repeats). A series
+(series_hash: the series id, title, calendar name, start time, whether it repeats, its guest
+count, and CRITERIA_VERSION, so new criteria ask about everything again). A series
 whose hash is in the cache is never sent again, so a sync with nothing new makes no AI call. A
 renamed event (a new title) has a new hash and is asked about again. Entries not seen for
 CACHE_DAYS are dropped.
@@ -36,20 +37,25 @@ WORKDAY = (8, 18)                 # Mon-Fri, for "inside the workday"
 BATCH = 60                        # series per request
 TIMEOUT_S = 120
 CACHE_DAYS = 90
+CRITERIA_VERSION = 2              # bump when CRITERIA change: every series is asked about again
+GUESTS_MAX = 20                   # the guest count the AI is shown is capped here
 
 INSTRUCTIONS = """The state is every event series in a home's calendars over a rolling window (the last {past} days and
-the next {ahead}), for a wall display seen by guests. "weekly" and "times_in_window" say what repeats; the
-workday is Mon-Fri, {w0}:00-{w1}:00. How should the series with id "{sid}" (titled {title}) be shown on the wall?"""
+the next {ahead}), for a wall display seen by guests. "weekly" and "times_in_window" say what repeats;
+"guests" is how many other people are invited; the workday is Mon-Fri, {w0}:00-{w1}:00. How should the series with id "{sid}" (titled {title}) be shown on the wall?"""
 
 CRITERIA = {
-    "hidden": "Routine that doesn't need a spot on the wall. Mainly work things that recur (weekly or more often) "
-              "inside the workday: standups, syncs, 1:1s, team meetings, office hours, lectures, classes. Also focus "
-              "or block time, commutes, reminders like 'water plants', and private medical or therapy appointments.",
-    "regular": "Worth a line on the agenda: one-off meetings, social plans, and recurring things outside the workday "
-               "such as a weekly game night or a sports league.",
+    "hidden": "Work and routine that doesn't need a spot on the wall. Anything that looks like business: a demo, "
+              "meeting, call, intro, review, kickoff, webinar or the like with two or more guests, one-off or "
+              "recurring, and work things that recur inside the workday: standups, syncs, 1:1s, team meetings, "
+              "office hours, lectures, classes. Also focus or block time, commutes, and reminders like 'water plants'.",
+    "regular": "Worth a line on the agenda: social and family plans, recurring things outside the workday such as a "
+               "weekly game night or a sports league, and therapy or counselling sessions (they repeat, and they "
+               "matter). Always includes bin days: garbage, recycling, green bin, compost or yard waste pickup, "
+               "however spelled.",
     "important": "Worth highlighting: one-off occasions (pitches, talks, conferences, launches, parties, "
-                 "weddings, birthdays, concerts, trips and flights, deadlines, interviews), and anything unusual and big. "
-                 "Always includes bin days: garbage, recycling, green bin, compost or yard waste pickup, however spelled.",
+                 "weddings, birthdays, concerts, trips and flights, deadlines, interviews), anything unusual and big, "
+                 "and medical appointments: doctor, dentist, physio, specialist, lab work, blood tests, scans.",
 }
 
 
@@ -59,8 +65,14 @@ class AIError(Exception):
 
 def series_hash(o, cal_name):
     """What the AI is shown about a series, hashed: the cache key."""
-    key = [o["series"], o["title"], cal_name or "", o["start"] or "all day", bool(o["repeating"])]
+    key = [o["series"], o["title"], cal_name or "", o["start"] or "all day", bool(o["repeating"]),
+           guests_of(o), CRITERIA_VERSION]
     return hashlib.sha256(json.dumps(key, ensure_ascii=False).encode()).hexdigest()[:32]
+
+
+def guests_of(o):
+    """The guest count the AI is shown: the other people invited, capped."""
+    return min(int(o.get("guests") or 0), GUESTS_MAX)
 
 
 def series_summary(occs, cal_names):
@@ -79,7 +91,7 @@ def series_summary(occs, cal_names):
             dur = (int(first["end"][:2]) * 60 + int(first["end"][3:])) - (int(first["start"][:2]) * 60 + int(first["start"][3:]))
         out[sid] = dict(id=f"s{i}", title=clean, calendar=cal_names.get(first["cal_key"], "")[:40],
                         weekdays=days, time=first["start"] or "all day", minutes=dur, times_in_window=len(os_),
-                        weekly=first["repeating"] or len(os_) >= 3, dates=[o["date"] for o in os_][:6])
+                        weekly=first["repeating"] or len(os_) >= 3, guests=guests_of(first), dates=[o["date"] for o in os_][:6])
     return out
 
 

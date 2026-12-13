@@ -50,7 +50,7 @@ def upcoming(occs, today):
 def tag(occs, today, user_tags, cache, cal_names, tagger=None):
     """Tag every upcoming series. -> (tags {series: {tag, by, why}}, report).
 
-    Order: the household's tag; else a fixed tag (bin days: always important, whatever the AI
+    Order: the household's tag; else a fixed tag (bin days: always regular, whatever the AI
     says, and the AI isn't asked); else the AI cache (by series_hash); else a calsync AI tag in the
     `tags` doc (seeds the cache); else, if `tagger` is given, the AI is asked about the rest in one
     go and its answers cached; else the rules, for now (not cached: the AI gets them next time).

@@ -339,7 +339,7 @@ def _text(ev, name, default=""):
 
 def instances(cal, t0, t1, tz):
     """Every instance of every event in [t0, t1): dicts uid, title, start, end (dates, or aware
-    datetimes in tz), repeating."""
+    datetimes in tz), repeating, guests (the ATTENDEE lines but one: the calendar's owner is among them)."""
     groups = {}
     for ev in cal["events"]:
         if not first(ev, "DTSTART"):
@@ -360,7 +360,8 @@ def instances(cal, t0, t1, tz):
         if isinstance(start, datetime):
             start, end = start.astimezone(tz), end.astimezone(tz)
         if _overlaps(start, end, t0, t1):
-            out.append(dict(uid=uid, title=_text(ev, "SUMMARY", "(no title)"), start=start, end=end, repeating=repeating))
+            out.append(dict(uid=uid, title=_text(ev, "SUMMARY", "(no title)"), start=start, end=end, repeating=repeating,
+                            guests=max(0, len(ev.get("ATTENDEE", [])) - 1)))
 
     for uid, g in groups.items():
         master, overrides = g["master"], g["overrides"]
@@ -390,5 +391,6 @@ def occurrences(cal, account, cal_key, t0, t1, tz, holiday=False):
     """One VCALENDAR's events (its text, or parse()'s result) as occurrences; series = the UID, as
     calsync's iCloud sync had it."""
     cal = parse(cal) if isinstance(cal, str) else cal
-    return [occurrence(account, cal_key, i["uid"], i["title"], i["start"], i["end"], i["repeating"], holiday, False)
+    return [occurrence(account, cal_key, i["uid"], i["title"], i["start"], i["end"], i["repeating"], holiday, False,
+                       i["guests"])
             for i in instances(cal, t0, t1, tz)]
