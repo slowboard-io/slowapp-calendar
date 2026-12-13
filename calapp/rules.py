@@ -11,6 +11,7 @@ calendar app tags exactly as calsync.py's rules did:
   -2  mundane      coffee, 1:1, sync, check-in, call, meeting
   -1  tentative    shown with "(maybe)" instead of the "Tentative:" prefix
   -4  business     demo, meeting, call, intro, review... with two or more guests invited
+  -2  work mail    the organizer or a guest is on a company email domain (not gmail.com and the like)
   medical          dentist, doctor, physio, lab work...: important, whatever else it says
   therapy          therapy, counselling: regular (it repeats, and it matters)
 
@@ -34,6 +35,8 @@ MEDICAL = r"dentist|dental|doctor|\bdr\b|physio|clinic|optometr|massage|\blabs?\
 THERAPY = r"therap|counsel|psycholog"
 BUSINESS = r"\bdemo\b|\bmeeting\b|\bcall\b|\bsync\b|\bintro\b|\breview\b|kick-?off|onboarding|" \
            r"webinar|<>|proposal|\bclient\b|\bstakeholder|\broadmap\b|\bsales\b|\bbriefing\b"
+FREEMAIL = r"(^|\.)(gmail|googlemail|icloud|me|mac|outlook|hotmail|live|msn|yahoo|ymail|proton|protonmail|pm|" \
+           r"fastmail|aol|gmx|shaw|telus|rogers)\.[a-z.]+$|calendar\.google\.com$"
 GUESTS = 2                        # "a couple": this many other people invited makes a meeting business
 
 
@@ -76,6 +79,8 @@ def score(e):
             s += pts; why.append(name)
     if (e.get("guests") or 0) >= GUESTS and re.search(BUSINESS, t):
         s -= 4; why.append("business")
+    if e.get("guests") and any(not re.search(FREEMAIL, d) for d in [e.get("organizer"), *(e.get("guest_domains") or [])] if d):
+        s -= 2; why.append("work mail")
     if e["start"] and e["end"] and _mins(e["end"]) - _mins(e["start"]) >= 150 and "block" not in t:
         s += 1; why.append("long")
     return s, ", ".join(why), False
@@ -130,7 +135,8 @@ TAG_VALUES = ("hidden", "regular", "important")
 def rules_tag(o, reps):
     """-> (tag, why) for an occurrence whose series occurs `reps` times in the window."""
     s, why, personal = score(dict(title=o["title"], reps=reps, start=o["start"], end=o["end"],
-                                  guests=o.get("guests", 0)))
+                                  guests=o.get("guests", 0), organizer=o.get("organizer"),
+                                  guest_domains=o.get("guest_domains")))
     if personal or s < SHOW:
         return "hidden", why
     return ("important" if s >= HIGHLIGHT else "regular"), why

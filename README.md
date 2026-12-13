@@ -40,12 +40,14 @@ decisions API). The month goes in as shared context and each series is one choic
 three tags, answered with calibrated probabilities, so a reply can only be a tag; the probability is
 kept as the tag's "why". `ai_base_url` and `ai_model` override the provider's. A series is asked
 about once: its tag is cached in `/data/ai_cache.json` under a hash of what the AI was shown
-(series, title, calendar, start time, repeating, guest count, and the criteria's version), so a sync with nothing new makes no AI call. New
+(series, title, calendar, start time, repeating, guest count and domains, and the criteria's version), so a sync with nothing new makes no AI call. New
 series are sent at the first sync from `ai_hour` (05:00) each day, or on "Tag with AI now"; until
 then they get the rules' tags (the legacy renderer's score). Only titles, times, calendar names,
-repeat counts and how many other people are invited (a number) are sent.
+repeat counts, how many other people are invited and the email domains of the organizer and guests
+("acme.com", never a name or a whole address) are sent.
 
-What it is told: business meetings (a demo, call, intro or review with two or more guests) and
+What it is told: business meetings (a demo, call, intro or review with two or more guests, the more
+so from company email domains) and
 recurring work are hidden; bin days and therapy are regular; occasions, trips and medical
 appointments (doctor, dentist, lab work) are important.
 

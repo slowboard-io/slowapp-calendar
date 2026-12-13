@@ -21,7 +21,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from .occ import occurrence
+from .occ import domain, domains, occurrence
 
 WEEKDAYS = {"MO": 0, "TU": 1, "WE": 2, "TH": 3, "FR": 4, "SA": 5, "SU": 6}
 MAX_PERIODS = 20000          # a daily series from 1970 is ~20 000 days; anything past that is a bug
@@ -339,7 +339,8 @@ def _text(ev, name, default=""):
 
 def instances(cal, t0, t1, tz):
     """Every instance of every event in [t0, t1): dicts uid, title, start, end (dates, or aware
-    datetimes in tz), repeating, guests (the ATTENDEE lines but one: the calendar's owner is among them)."""
+    datetimes in tz), repeating, guests (the ATTENDEE lines but one: the calendar's owner is among them), organizer and
+    attendees (their addresses, for occurrences() to keep only the domains of)."""
     groups = {}
     for ev in cal["events"]:
         if not first(ev, "DTSTART"):
@@ -361,7 +362,9 @@ def instances(cal, t0, t1, tz):
             start, end = start.astimezone(tz), end.astimezone(tz)
         if _overlaps(start, end, t0, t1):
             out.append(dict(uid=uid, title=_text(ev, "SUMMARY", "(no title)"), start=start, end=end, repeating=repeating,
-                            guests=max(0, len(ev.get("ATTENDEE", [])) - 1)))
+                            guests=max(0, len(ev.get("ATTENDEE", [])) - 1),
+                            organizer=(first(ev, "ORGANIZER") or ({}, ""))[1],
+                            attendees=[v for _, v in ev.get("ATTENDEE", [])]))
 
     for uid, g in groups.items():
         master, overrides = g["master"], g["overrides"]
@@ -391,6 +394,8 @@ def occurrences(cal, account, cal_key, t0, t1, tz, holiday=False):
     """One VCALENDAR's events (its text, or parse()'s result) as occurrences; series = the UID, as
     calsync's iCloud sync had it."""
     cal = parse(cal) if isinstance(cal, str) else cal
+    me = account.partition(":")[2].lower()          # "icloud:<apple id>": the owner's own address, left out
     return [occurrence(account, cal_key, i["uid"], i["title"], i["start"], i["end"], i["repeating"], holiday, False,
-                       i["guests"])
+                       i["guests"], domain(i["organizer"]),
+                       domains(a for a in i["attendees"] if (a or "").lower().removeprefix("mailto:") != me))
             for i in instances(cal, t0, t1, tz)]

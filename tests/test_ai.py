@@ -169,6 +169,14 @@ class Cache(unittest.TestCase):
         self.assertEqual(tag, "hidden")
         self.assertIn("business", why)
 
+    def test_work_mail_counts_against_and_free_mail_doesnt(self):
+        from calapp import occ, rules
+        o = dict(title="Lunch", start="12:00", end="13:00", guests=1)
+        self.assertEqual(rules.rules_tag(dict(o, organizer="gmail.com", guest_domains=["icloud.com"]), 1)[1], "one-off")
+        self.assertIn("work mail", rules.rules_tag(dict(o, organizer="acme.com", guest_domains=["gmail.com"]), 1)[1])
+        self.assertEqual(occ.domain("mailto:Sam@Acme.com"), "acme.com")
+        self.assertEqual(occ.domains(["a@x.example", "b@x.example", "not an address", None]), ["x.example"])
+
     def test_the_ai_is_shown_the_guest_count_and_its_change_asks_again(self):
         o = dict(series="a|x", title="Intro: Acme", cal_key="k", date="2026-10-20", start="10:00", end="10:30",
                  repeating=False, holiday=False, guests=2)
@@ -177,6 +185,11 @@ class Cache(unittest.TestCase):
         old = dict(o)
         del old["guests"]                                                        # a fetch saved before 0.2.2
         self.assertEqual(ai.series_hash(old, ""), ai.series_hash(dict(o, guests=0), ""))
+        work = dict(o, organizer="acme.com", guest_domains=["acme.com", "gmail.com"])
+        s = ai.series_summary([work], {})["a|x"]
+        self.assertEqual((s["organizer"], s["guest_domains"]), ("acme.com", ["acme.com", "gmail.com"]))
+        self.assertNotEqual(ai.series_hash(work, ""), ai.series_hash(o, ""))
+        self.assertNotIn("@", json.dumps(s))
         self.assertIn("guests", ai.CRITERIA["hidden"])
         self.assertNotIn("medical", ai.CRITERIA["hidden"])
 
