@@ -1,6 +1,6 @@
 # The calendar slowapp. Standard library and Pillow only, so it builds on the slim base, pinned by
 # tag and digest; Dependabot opens one PR when slowapp-base releases.
-FROM ghcr.io/mike-anderson/slowapp-python:1.5.0@sha256:ba854f3f6bda285b05ebdfb73115475eeef545c87b1d9c47a1d7434de66777a6
+FROM ghcr.io/mike-anderson/slowapp-python:1.6.0@sha256:022b844da493968889ccfd9fdda053e837c2bdec21e3bf3e70cf9eae993dc1a1
 COPY slowapp.toml /app/slowapp.toml
 COPY calapp /opt/app/calapp
 COPY ui/page.html ui/bridge.js tools/build_ui.py /opt/ui-src/
