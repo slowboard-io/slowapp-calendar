@@ -6,22 +6,25 @@
 id = "calendar"
 title = "Calendar"
 contract = 6
-image = "ghcr.io/mike-anderson/slowapp-calendar"
+image = "ghcr.io/slowboard-io/slowapp-calendar"
 memory = "64m"
 tmp = "8m"
 timeout_s = 120
 network = "egress"               # the sync jobs' default; render never has the network (contract 6)
 data = { max_mb = 4 }            # sync's state: the last good fetch per account and the AI's tag cache
 blurb = "Your Google and iCloud calendars, with only what matters on the wall."
-about = "The next two weeks from your Google accounts, iCloud and any iCal address, sorted by your own AI key into hidden, regular and important: weekly work meetings and private appointments stay off the wall, occasions and trips are in red. Set any event yourself and the AI leaves it alone."
+about = "The next two weeks from your Google accounts, iCloud and any iCal address, sorted by your own AI key into hidden, regular and important: work meetings stay off the wall, bin days and therapy get a line, occasions, trips and medical appointments are highlighted. Set any event yourself and the AI leaves it alone."
 ink = "red"
-repo = "https://github.com/mike-anderson/slowapp-calendar"
+repo = "https://github.com/slowboard-io/slowapp-calendar"
 
-# What the AI is asked through: any OpenAI-compatible chat completions endpoint and model, with the
-# household's own key (the ai_key secret). The default is DigitalOcean's serverless inference.
+# What the AI is asked through: a decision model (shared context and choice questions in, calibrated
+# probabilities out), with the household's own key (the ai_key secret). Jev is TypeSafe's on
+# DigitalOcean's System One API; gemini is Google's decisions API. Endpoint and model default to the
+# provider's.
 [settings]
-ai_base_url = { type = "string", default = "https://inference.do-ai.run/v1", label = "AI endpoint", help = "An OpenAI-compatible base URL (…/v1). The key is the AI key secret." }
-ai_model = { type = "string", default = "router:general", label = "AI model" }
+ai_provider = { type = "string", default = "jev", label = "AI provider", help = "jev (DigitalOcean System One) or gemini (Google). The key is the AI key secret." }
+ai_base_url = { type = "string", default = "", label = "AI endpoint", help = "Leave empty for the provider's own." }
+ai_model = { type = "string", default = "", label = "AI model", help = "Leave empty for the provider's: typesafe-jev-1.13.0 or gemini-decision-1." }
 ai_hour = { type = "integer", default = 5, min = 0, max = 23, label = "Daily AI run from (hour)", help = "New events are tagged by the AI once a day, at the first sync from this hour; by rules until then." }
 
 # ---------------------------------------------------------------- secrets (contract 6)
@@ -46,7 +49,7 @@ optional = true
 
 [secrets.ai_key]
 label = "AI key"
-help = "Your key for the AI endpoint in the settings (default: a DigitalOcean model access key). Without one, events are tagged by simple rules."
+help = "Your key for the AI provider in the settings (jev: a DigitalOcean model access key; gemini: a Gemini API key). Without one, events are tagged by simple rules."
 optional = true
 
 [auth.google]
@@ -76,22 +79,27 @@ max_kb = 64
 writer = "ui"
 on_change = ["sync"]
 
+# {"series": {series: {title, calendar, next, count, tag, by, why}}, "at"}: every upcoming series and
+# its tag, for the page's "What's on the wall" list. The sync job writes it when it changed; the page
+# reads it and sets a tag by writing docs.tags (by "user").
+[docs.upcoming]
+max_kb = 128
+writer = "job"
+
 # {cal_key: false}: calendars left off the wall. settings.json's calendars[*].show.
 [docs.shown]
 max_kb = 16
 writer = "ui"
 on_change = ["sync"]
 
-# TODO(S5): the UI, once @slowboard/ui has the secret elements (secrets track S5). Intended:
-#   <sb-connect name="google">            Connect / Connected (accounts, scopes, date) / Disconnect
-#   <sb-secret-field name="icloud">       Apple ID and app-specific password
-#   <sb-secret-field name="ical_url">     secret iCal addresses
-#   <sb-secret-field name="ai_key">       the AI key, next to the ai_base_url / ai_model settings
-#   the calendar picker                   jobs.run("calendars") -> result.accounts[*].calendars, writes docs.shown
-#   the upcoming list with tag buttons    writes docs.tags (by "user") and docs.names; "Tag with AI now"
-#                                         is jobs.run("sync", {ai: true})
-# [ui]
-# entry = "ui/index.html"
+# The page: connect calendars and the AI key (value secrets through the bridge's secrets.set, sealed
+# on the hub), the AI provider, and Sync now. Google connects through the bridge's secrets.connect
+# (protocol 2; on a hub without it the page says so), and a Google calendar's secret
+# iCal address works meanwhile. "What's on the wall" lists docs.upcoming with Hidden / Regular /
+# Important / Auto per series, written to docs.tags. Still to come: the calendar picker
+# (docs.shown) and renaming a series (docs.names).
+[ui]
+entry = "/ui/index.html"
 
 # ---------------------------------------------------------------- jobs
 
@@ -121,6 +129,13 @@ expected_s = 3
 name = "agenda"
 size = "slot"
 
+# The whole screen of a 4.7" 16-grey board standing tall (the Slowboard 470): the agenda as a list,
+# the day large at the top, important events inverted, holidays on a grey band.
+[[feed]]
+name = "full"
+size = "540x960"
+inks = ["g16"]
+
 # ---------------------------------------------------------------- examples
 
 [[example]]
@@ -143,3 +158,10 @@ caption = "Before the first sync: no calendar connected yet"
 fixture = "fixtures/empty"
 now = "2026-10-19T09:00:00-07:00"
 feeds = { agenda = "452x444.k4" }
+
+[[example]]
+name = "full"
+caption = "Mon 19 Oct 2026 09:00 on a Slowboard 470: the whole 540x960 greyscale screen"
+fixture = "fixtures/default"
+now = "2026-10-19T09:00:00-07:00"
+feeds = { full = "540x960.g16" }

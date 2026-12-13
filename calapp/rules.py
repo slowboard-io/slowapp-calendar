@@ -10,7 +10,10 @@ calendar app tags exactly as calsync.py's rules did:
   -4  routine      lecture, class, office hours, block, standup, weekly...
   -2  mundane      coffee, 1:1, sync, check-in, call, meeting
   -1  tentative    shown with "(maybe)" instead of the "Tentative:" prefix
-  personal         therapy, dentist, doctor... hidden (the wall is semi-public)
+  -4  business     demo, meeting, call, intro, review... with two or more guests invited
+  -2  work mail    the organizer or a guest is on a company email domain (not gmail.com and the like)
+  medical          dentist, doctor, physio, lab work...: important, whatever else it says
+  therapy          therapy, counselling: regular (it repeats, and it matters)
 
 A row with a "tag" (hidden / regular / important) skips the score: hidden are dropped, important
 are highlighted.
@@ -27,7 +30,14 @@ ROUTINE = r"\blecture\b|tutorial|\bclass\b|office hours|^block\b|\bblock$|block 
           r"dev meeting|weekly|water plants|lecture times|focus time|commute"
 MUNDANE = r"coffee|<>|\b1:1\b|one on one|\bsync\b|check-in|check in|\bcall\b|\bmeeting\b"
 TENTATIVE = r"^tentative:?\s*|\bmaybe\b|\?$"
-PERSONAL = r"therapy|dentist|doctor|physio|counsel|clinic|optometr|massage"
+MEDICAL = r"dentist|dental|doctor|\bdr\b|physio|clinic|optometr|massage|\blabs?\b|blood ?(?:test|work)|" \
+          r"x-?ray|ultrasound|\bmri\b|vaccin|check-?up|specialist|surgery"
+THERAPY = r"therap|counsel|psycholog"
+BUSINESS = r"\bdemo\b|\bmeeting\b|\bcall\b|\bsync\b|\bintro\b|\breview\b|kick-?off|onboarding|" \
+           r"webinar|<>|proposal|\bclient\b|\bstakeholder|\broadmap\b|\bsales\b|\bbriefing\b"
+FREEMAIL = r"(^|\.)(gmail|googlemail|icloud|me|mac|outlook|hotmail|live|msn|yahoo|ymail|proton|protonmail|pm|" \
+           r"fastmail|aol|gmx|shaw|telus|rogers)\.[a-z.]+$|calendar\.google\.com$"
+GUESTS = 2                        # "a couple": this many other people invited makes a meeting business
 
 
 def _mins(hhmm):
@@ -35,11 +45,29 @@ def _mins(hhmm):
     return h * 60 + m
 
 
+# Titles that always get the same tag, whatever else they say (renderer/events.py's FIXED): bin
+# days, a line on the agenda and no more. The AI is told the same, for the spellings a keyword can't
+# catch.
+FIXED = ((r"\bgarbage\b|\brecycling\b|\bgreen bin\b|\bcompost\b", "regular", "bin day"),)
+
+
+def fixed_tag(title):
+    """-> (tag, reason) for titles that always get the same tag (FIXED), else None."""
+    t = title.lower()
+    return next(((tag, why) for pattern, tag, why in FIXED if re.search(pattern, t)), None)
+
+
 def score(e):
-    """-> (score, reason, personal?)"""
+    """-> (score, reason, personal?). e may carry "guests", the other people invited. Nothing is
+    personal now (medical and therapy appointments are shown); the third value stays for callers."""
     t = e["title"].lower()
-    if re.search(PERSONAL, t):
-        return SHOW - 1, "personal (hidden)", True
+    fixed = fixed_tag(t)
+    if fixed:
+        return (HIGHLIGHT if fixed[0] == "important" else SHOW if fixed[0] == "regular" else SHOW - 1), fixed[1], False
+    if re.search(MEDICAL, t):
+        return HIGHLIGHT, "medical", False
+    if re.search(THERAPY, t):
+        return SHOW, "therapy", False
     s, why = 0, []
     if e["reps"] <= 1:
         s += 2; why.append("one-off")
@@ -49,6 +77,10 @@ def score(e):
                                (MUNDANE, -2, "mundane"), (TENTATIVE, -1, "tentative")):
         if re.search(pattern, t):
             s += pts; why.append(name)
+    if (e.get("guests") or 0) >= GUESTS and re.search(BUSINESS, t):
+        s -= 4; why.append("business")
+    if e.get("guests") and any(not re.search(FREEMAIL, d) for d in [e.get("organizer"), *(e.get("guest_domains") or [])] if d):
+        s -= 2; why.append("work mail")
     if e["start"] and e["end"] and _mins(e["end"]) - _mins(e["start"]) >= 150 and "block" not in t:
         s += 1; why.append("long")
     return s, ", ".join(why), False
@@ -102,7 +134,9 @@ TAG_VALUES = ("hidden", "regular", "important")
 
 def rules_tag(o, reps):
     """-> (tag, why) for an occurrence whose series occurs `reps` times in the window."""
-    s, why, personal = score(dict(title=o["title"], reps=reps, start=o["start"], end=o["end"]))
+    s, why, personal = score(dict(title=o["title"], reps=reps, start=o["start"], end=o["end"],
+                                  guests=o.get("guests", 0), organizer=o.get("organizer"),
+                                  guest_domains=o.get("guest_domains")))
     if personal or s < SHOW:
         return "hidden", why
     return ("important" if s >= HIGHLIGHT else "regular"), why

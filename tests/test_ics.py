@@ -109,7 +109,17 @@ class Recurrence(unittest.TestCase):
                             "icloud:a@b.c", "icloud:a@b.c|https://x/home/", T0, T1, TZ)[0]
         self.assertEqual(o, dict(id="icloud:a@b.c|abc|2026-10-20T20:00:00-07:00", series="icloud:a@b.c|abc",
                                  account="icloud:a@b.c", cal_key="icloud:a@b.c|https://x/home/", title="Late dinner",
-                                 date="2026-10-20", start="20:00", end="23:59", repeating=False, holiday=False, focus=False))
+                                 date="2026-10-20", start="20:00", end="23:59", repeating=False, holiday=False, focus=False,
+                                 guests=0, organizer="", guest_domains=[]))
+
+    def test_guests_are_the_attendees_but_one(self):
+        o = ics.occurrences(cal("UID:g\nSUMMARY:Intro\nDTSTART;TZID=America/Vancouver:20261020T100000\n"
+                                "DTEND;TZID=America/Vancouver:20261020T103000\n"
+                                "ATTENDEE;CN=A:mailto:a@b.c\nATTENDEE;CN=B:mailto:b@x.example\n"
+                                "ATTENDEE;CN=C:mailto:c@x.example"),
+                            "icloud:a@b.c", "k", T0, T1, TZ)[0]
+        self.assertEqual(o["guests"], 2)
+        self.assertEqual((o["organizer"], o["guest_domains"]), ("", ["x.example"]))      # the owner's own left out
 
 
 if __name__ == "__main__":

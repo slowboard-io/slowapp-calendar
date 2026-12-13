@@ -11,7 +11,7 @@ NOW = datetime.fromisoformat(replay.NOW).astimezone(replay.TZ)
 
 
 def run(r, state, now=NOW, docs=None, key=replay.AI_KEY, **kw):
-    tagger = ai.tagger(r, key, replay.AI_BASE) if key else None
+    tagger = ai.tagger(r, key, "jev", replay.AI_BASE) if key else None
     return sync.run(now, replay.sources(r), docs or sync.Docs(), state, tagger=tagger, **kw)
 
 
@@ -56,10 +56,10 @@ class Cache(unittest.TestCase):
             def fetch(self, t0, t1, tz):
                 return {}, ev[self.id]
         res = sync.run(NOW, [Stale(s) for s in replay.sources(r)], sync.Docs(), st,
-                       tagger=ai.tagger(r, replay.AI_KEY, replay.AI_BASE), force_ai=True)
+                       tagger=ai.tagger(r, replay.AI_KEY, "jev", replay.AI_BASE), force_ai=True)
         self.assertEqual(len(r.ai_calls()), 1)
-        sent = json.loads(json.loads(r.ai_calls()[0]["body"])["messages"][0]["content"].split("DATA:\n", 1)[1])
-        asked = [s["title"] for s in sent["month"] if s["id"] in sent["tag_these"]]
+        sent = json.loads(r.ai_calls()[0]["body"])
+        asked = [s["title"] for s in sent["state"]["month"] if s["id"] in sent["questions"]]
         self.assertEqual(asked, ["Coffee with Sam and Jo"])
         self.assertEqual(res.report["got"], 1)
 
@@ -103,8 +103,8 @@ class Cache(unittest.TestCase):
         r = replay.Replay()
         st = self.state()
         res = run(r, st, docs=docs)
-        sent = json.loads(json.loads(r.ai_calls()[0]["body"])["messages"][0]["content"].split("DATA:\n", 1)[1])
-        asked = {s["title"] for s in sent["month"] if s["id"] in sent["tag_these"]}
+        sent = json.loads(r.ai_calls()[0]["body"])
+        asked = {s["title"] for s in sent["state"]["month"] if s["id"] in sent["questions"]}
         self.assertNotIn("Weekly team sync", asked)              # the household's tag wins
         self.assertNotIn("Dentist", asked)                       # calsync's AI tag seeds the cache
         self.assertIn("Coffee with Sam", asked)                  # a rules tag is only for now
@@ -116,22 +116,87 @@ class Cache(unittest.TestCase):
         run(r, self.state())
         call = r.ai_calls()[0]
         body = json.loads(call["body"])
-        self.assertEqual(body["model"], "router:general")
-        prompt = body["messages"][0]["content"]
+        self.assertEqual(body["model"], "typesafe-jev-1.13.0")
+        self.assertEqual({q["type"] for q in body["questions"].values()}, {"choice"})
         for private in ("Sam's place", "Bring lunch", "sales@vendor.example", replay.ICAL_URL, replay.GOOGLE_TOKEN):
-            self.assertNotIn(private, prompt)
+            self.assertNotIn(private, call["body"].decode())
 
     def test_reply_is_checked(self):
         short = {"s0": "a|x", "s1": "a|y"}
-        got = ai.parse_reply('Sure! {"s0": {"tag": "important", "why": "<b>big</b>"}, "s1": {"tag": "delete"},'
-                             ' "s9": {"tag": "hidden"}}', ["s0", "s1"], short)
-        self.assertEqual(got, {"a|x": ("important", "bbig/b")})
+        qs = {"s0": {}, "s1": {}}
+        got = ai.parse_answers({"answers": {
+            "s0": {"choice": "important", "confidence": 0.82, "probabilities": {"important": 0.91}},
+            "s1": {"choice": "delete"}, "s9": {"choice": "hidden"}}}, qs, short)
+        self.assertEqual(got, {"a|x": ("important", "91% important, confidence 0.82")})
         with self.assertRaises(ai.AIError):
-            ai.parse_reply("no", ["s0"], short)
+            ai.parse_answers({"choices": []}, qs, short)
+
+    def test_gemini_takes_the_month_as_text_and_its_own_header(self):
+        seen = {}
+
+        class Resp:
+            def json(self):
+                return {"answers": {}}
+
+        def req(method, url, body, headers, timeout):
+            seen.update(url=url, body=json.loads(body), headers=headers)
+            return Resp()
+        summary = {"a|x": dict(id="s0", title="Recycling", calendar="", weekdays=["Tue"], time="all day",
+                               minutes=None, times_in_window=2, weekly=True, dates=["2026-10-20"])}
+        ai.tagger(req, "k", "gemini")(["a|x"], summary)
+        self.assertEqual(seen["url"], "https://generativelanguage.googleapis.com/v1beta/decisions")
+        self.assertEqual(seen["headers"]["x-goog-api-key"], "k")
+        self.assertIsInstance(seen["body"]["input"], str)
+        self.assertEqual(seen["body"]["model"], "gemini-decision-1")
+
+    def test_bin_days_are_regular_by_rules_too(self):
+        from calapp import rules
+        for t in ("Garbage + recycling", "Green bin pickup", "Compost"):
+            self.assertEqual(rules.rules_tag(dict(title=t, start=None, end=None), 4), ("regular", "bin day"))
+        self.assertEqual(rules.fixed_tag("Recyclingworks AGM"), None)
+
+    def test_medical_is_important_and_therapy_regular_by_rules(self):
+        from calapp import rules
+        for t in ("Dentist", "Blood work at the lab", "Physiotherapy", "Dr. Chen follow-up"):
+            self.assertEqual(rules.rules_tag(dict(title=t, start="09:00", end="09:30"), 1), ("important", "medical"))
+        self.assertEqual(rules.rules_tag(dict(title="Therapy", start="16:00", end="17:00"), 6), ("regular", "therapy"))
+
+    def test_a_business_meeting_with_a_couple_of_guests_is_hidden_by_rules(self):
+        from calapp import rules
+        o = dict(title="Acme launch demo", start="10:00", end="10:45")
+        self.assertEqual(rules.rules_tag(dict(o, guests=0), 1)[0], "important")      # one-off, "launch": big
+        tag, why = rules.rules_tag(dict(o, guests=3), 1)
+        self.assertEqual(tag, "hidden")
+        self.assertIn("business", why)
+
+    def test_work_mail_counts_against_and_free_mail_doesnt(self):
+        from calapp import occ, rules
+        o = dict(title="Lunch", start="12:00", end="13:00", guests=1)
+        self.assertEqual(rules.rules_tag(dict(o, organizer="gmail.com", guest_domains=["icloud.com"]), 1)[1], "one-off")
+        self.assertIn("work mail", rules.rules_tag(dict(o, organizer="acme.com", guest_domains=["gmail.com"]), 1)[1])
+        self.assertEqual(occ.domain("mailto:Sam@Acme.com"), "acme.com")
+        self.assertEqual(occ.domains(["a@x.example", "b@x.example", "not an address", None]), ["x.example"])
+
+    def test_the_ai_is_shown_the_guest_count_and_its_change_asks_again(self):
+        o = dict(series="a|x", title="Intro: Acme", cal_key="k", date="2026-10-20", start="10:00", end="10:30",
+                 repeating=False, holiday=False, guests=2)
+        self.assertEqual(ai.series_summary([o], {})["a|x"]["guests"], 2)
+        self.assertNotEqual(ai.series_hash(o, ""), ai.series_hash(dict(o, guests=0), ""))
+        old = dict(o)
+        del old["guests"]                                                        # a fetch saved before 0.2.2
+        self.assertEqual(ai.series_hash(old, ""), ai.series_hash(dict(o, guests=0), ""))
+        work = dict(o, organizer="acme.com", guest_domains=["acme.com", "gmail.com"])
+        s = ai.series_summary([work], {})["a|x"]
+        self.assertEqual((s["organizer"], s["guest_domains"]), ("acme.com", ["acme.com", "gmail.com"]))
+        self.assertNotEqual(ai.series_hash(work, ""), ai.series_hash(o, ""))
+        self.assertNotIn("@", json.dumps(s))
+        self.assertIn("guests", ai.CRITERIA["hidden"])
+        self.assertNotIn("medical", ai.CRITERIA["hidden"])
 
     def test_endpoint_and_prune(self):
-        self.assertEqual(ai.chat_url("https://api.example.com/v1/"), "https://api.example.com/v1/chat/completions")
-        self.assertEqual(ai.chat_url("https://x/v1/chat/completions"), "https://x/v1/chat/completions")
+        self.assertEqual(ai.endpoint("jev"), "https://inference.do-ai.run/v1/systemone")
+        self.assertEqual(ai.endpoint("jev", "https://proxy.example/v1/"), "https://proxy.example/v1/systemone")
+        self.assertEqual(ai.endpoint("nonsense"), "https://inference.do-ai.run/v1/systemone")
         cache = {"old": dict(tag="hidden", seen="2026-01-01"), "new": dict(tag="hidden", seen="2026-10-01")}
         self.assertEqual(list(ai.prune(cache, NOW.date())), ["new"])
 

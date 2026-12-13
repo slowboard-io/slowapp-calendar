@@ -10,7 +10,7 @@ import urllib.parse
 from datetime import date, datetime
 
 from .http import get_json
-from .occ import occurrence
+from .occ import domain, domains, occurrence
 
 API = "https://www.googleapis.com/calendar/v3"
 SKIP_TYPES = ("workingLocation", "birthday")
@@ -74,8 +74,11 @@ def occurrences(account, cal_key, items, holiday, tz):
             continue
         start, end = _when(e["start"], tz), _when(e["end"], tz)
         series = e.get("recurringEventId") or e.get("iCalUID") or e["id"]
+        others = [a for a in e.get("attendees", []) if not a.get("self") and not a.get("resource")]
         out.append(occurrence(account, cal_key, series, e.get("summary"), start, end,
-                              bool(e.get("recurringEventId")), holiday, e.get("eventType") == "focusTime"))
+                              bool(e.get("recurringEventId")), holiday, e.get("eventType") == "focusTime", len(others),
+                              domain((e.get("organizer") or {}).get("email")),
+                              domains(a.get("email") for a in others)))
     return out
 
 

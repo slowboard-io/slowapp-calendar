@@ -26,7 +26,7 @@ def docs():
 def fixture_sync(r=None, state=None, d=None, **kw):
     r = r or replay.Replay()
     st = state or sync.State(tempfile.mkdtemp())
-    return sync.run(NOW, replay.sources(r), d or docs(), st, tagger=ai.tagger(r, replay.AI_KEY, replay.AI_BASE), **kw), st, r
+    return sync.run(NOW, replay.sources(r), d or docs(), st, tagger=ai.tagger(r, replay.AI_KEY, "jev", replay.AI_BASE), **kw), st, r
 
 
 class Golden(unittest.TestCase):
@@ -101,7 +101,7 @@ class Failures(unittest.TestCase):
         res = sync.run(NOW, [], d, st, tagger=None, refetch=False)
         self.assertEqual(r.calls, [])
         self.assertIn("East Sooke", {x["title"] for x in res.rows})
-        self.assertEqual(sum(1 for x in res.rows if x.get("tag") == "important"), 5)   # the AI's four and the household's one
+        self.assertEqual(sum(1 for x in res.rows if x.get("tag") == "important"), 7)   # the AI's six (two of them medical) and the household's one
 
     def test_state_round_trips(self):
         _, st, _ = fixture_sync()
@@ -125,3 +125,26 @@ class Calendars(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Fixed(unittest.TestCase):
+    """Bin days: regular whatever the AI or its cache says, and the AI isn't asked; the
+    household's own tag still wins."""
+
+    def occ(self, title, sid="s1"):
+        return dict(series=sid, title=title, date="2026-10-20", start="07:00", end=None, cal_key="k", holiday=False,
+                    repeating=True)
+
+    def test_a_bin_day_is_regular_and_not_asked(self):
+        from calapp import agenda
+        o = self.occ("Garbage + recycling")
+        cache = {ai.series_hash(o, ""): dict(tag="hidden", why="chore", at="2026-10-01", seen="2026-10-01")}
+        asked = []
+        tags, report = agenda.tag([o], "2026-10-19", {}, cache, {}, lambda want, ctx: asked.append(want) or ({}, "x"))
+        self.assertEqual(tags["s1"], dict(tag="regular", by="fixed", why="bin day"))
+        self.assertEqual((asked, report["asked"]), ([], 0))
+
+    def test_the_households_tag_beats_it(self):
+        from calapp import agenda
+        tags, _ = agenda.tag([self.occ("Green bin")], "2026-10-19", {"s1": {"tag": "regular", "by": "user"}}, {}, {})
+        self.assertEqual(tags["s1"]["by"], "user")
